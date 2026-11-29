@@ -8,6 +8,7 @@ import math
 import sqlite3
 import tempfile
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -55,6 +56,7 @@ from .const import (
 from .core import Corrector, Forecast, ForecastFormatError, Result, Settings, parse_forecast
 from .core.archive import Archive, ArchiveError, CorrectionRow, MeasuredBin
 from .core.history import HOUR, days_from_hourly
+from .core.level import LevelFactor
 from .core.timeline import day_bounds, local_day, steps
 from .core.weather import Station, WeatherError, WeatherMode
 from .weather_source import async_fetch_mosmix, async_nearest_station, async_station
@@ -127,6 +129,21 @@ class _Problem:
             self._raised = True
 
 
+def _same_level(new: LevelFactor, old: LevelFactor) -> bool:
+    """Same days and the same factors; the stored day sums are rounded, so a recomputed
+    factor may differ in the last digits."""
+    return (
+        new.days == old.days
+        and new.left_out == old.left_out
+        and math.isclose(new.factor, old.factor, abs_tol=1e-4)
+        and [h for h, _ in new.curve] == [h for h, _ in old.curve]
+        and all(
+            math.isclose(a, b, abs_tol=1e-4)
+            for (_, a), (_, b) in zip(new.curve, old.curve, strict=True)
+        )
+    )
+
+
 class CorrectionCoordinator(DataUpdateCoordinator[Result]):
     """One instance per config entry."""
 
@@ -179,12 +196,9 @@ class CorrectionCoordinator(DataUpdateCoordinator[Result]):
         if self.engine.day == dt_util.as_local(now).date():
             previous = self.engine.level
             self.engine.recompute_level(now)
-            if (self.engine.level.factor, self.engine.level.days, self.engine.level.curve) == (
-                previous.factor,
-                previous.days,
-                previous.curve,
-            ):
-                self.engine.level = previous  # unchanged: keep the nightly timestamp
+            if _same_level(self.engine.level, previous):
+                # Unchanged: keep the nightly timestamp.
+                self.engine.level = replace(self.engine.level, computed_at=previous.computed_at)
 
         if self.archive_enabled:
             archive = Archive(self.archive_path)

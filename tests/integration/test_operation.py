@@ -100,6 +100,7 @@ async def test_days_are_learned_scored_and_archived(
 
     diagnostics = await async_get_config_entry_diagnostics(hass, config_entry)
     assert diagnostics["engine"]["level"]["days_used"] == 2
+    nightly = coordinator.engine.level.computed_at
     assert diagnostics["archive"]["open"]
 
     assert await hass.config_entries.async_unload(config_entry.entry_id)
@@ -120,6 +121,8 @@ async def test_days_are_learned_scored_and_archived(
     await hass.async_block_till_done()
     level = hass.states.get("sensor.pv_forecast_correction_level_factor")
     assert level.attributes["days_used"] == 2
+    # Recomputed at the restart but unchanged: the nightly timestamp is kept.
+    assert config_entry.runtime_data.engine.level.computed_at == nightly
 
     await hass.services.async_call(
         DOMAIN, "reset", {"config_entry_id": config_entry.entry_id}, blocking=True
