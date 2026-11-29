@@ -67,6 +67,7 @@
               "level_days": "Days learned from",
               "level_half_life_days": "Half-life of a day",
               "level_shrink_days": "Start-up weight",
+              "level_min_day_share": "Leave out days below",
               "level_min": "Lowest factor",
               "level_max": "Highest factor",
               "level_by_time": "Factor by time of day"
@@ -76,6 +77,7 @@
               "level_days": "Number of complete past days in the ratio.",
               "level_half_life_days": "A day this many days older counts half as much, so the factor follows a change of weather (a foggy spell ending) sooner. 0: every day counts the same.",
               "level_shrink_days": "Days at ratio 1.0 added to the ratio, so a fresh install starts neutral and gets close to the learned value within the first week.",
+              "level_min_day_share": "A day that produced less than this share of its forecast (snow on the panels, an outage) is left out of the factor. 0: every complete day counts.",
               "level_min": "The factor never goes below this.",
               "level_max": "The factor never goes above this.",
               "level_by_time": "Learns a factor for every hour of the day from the same days, so hours that regularly run below or above the rest of the day (morning fog, low sun) are corrected on their own. Hours with little energy stay close to the day factor."
@@ -279,6 +281,9 @@
           },
           "half_life_days": {
             "name": "Half-life of a day"
+          },
+          "left_out_days": {
+            "name": "Days left out (too little production)"
           },
           "sum_actual": {
             "name": "Measured energy (weighted)"

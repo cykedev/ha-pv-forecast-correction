@@ -98,6 +98,15 @@ def _daily_ratios(result: Result) -> dict[str, float | None]:
     }
 
 
+def _left_out(result: Result) -> dict[str, float | None]:
+    """Days left out of the level for producing too little, with measured ÷ forecast."""
+    by_day = {stats.day: stats for stats in result.history}
+    return {
+        day.isoformat(): _round(by_day[day].ratio) if day in by_day else None
+        for day in result.level.left_out
+    }
+
+
 def _error_attributes(report: DayReport | None, variant: str) -> dict[str, Any]:
     if report is None:
         return {"status": "no_report"}
@@ -253,6 +262,7 @@ SENSORS: tuple[CorrectionSensorDescription, ...] = (
             "days_used": r.level.days_used,
             "days_wanted": c.settings.level.days,
             "half_life_days": c.settings.level.half_life_days,
+            "left_out_days": _left_out(r),
             "sum_actual": _round(r.level.sum_actual),
             "sum_forecast": _round(r.level.sum_forecast),
             "raw_ratio": _round(r.level.raw_ratio),

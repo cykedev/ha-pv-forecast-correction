@@ -39,7 +39,8 @@ def test_replay_prints_tables_and_verdicts(tmp_path, capsys):
     assert "## Layer A (level) against the base" in output
     assert "Verdict: PASS" in output
     assert "## Days" in output
-    assert "Level factor: 7 days, half-life 0 days" in output  # older archive: equal weights
+    # An older archive: equal weights, every complete day kept.
+    assert "Level factor: 7 days, half-life 0 days, days below 0 of the forecast" in output
     assert "lowest factor 0.3" in output
 
 

@@ -46,6 +46,7 @@ from .const import (
     CONF_LEVEL_HALF_LIFE,
     CONF_LEVEL_MAX,
     CONF_LEVEL_MIN,
+    CONF_LEVEL_MIN_DAY_SHARE,
     CONF_LEVEL_SHRINK_DAYS,
     CONF_SHORT_TERM,
     CONF_WEATHER_MODE,
@@ -231,6 +232,7 @@ class PvForecastCorrectionOptionsFlow(OptionsFlow):
                 vol.Required(CONF_LEVEL_DAYS): _number(3, 60, 1, "d"),
                 vol.Required(CONF_LEVEL_HALF_LIFE): _number(0, 30, 0.5, "d"),
                 vol.Required(CONF_LEVEL_SHRINK_DAYS): _number(0, 14, 0.5, "d"),
+                vol.Required(CONF_LEVEL_MIN_DAY_SHARE): _number(0, 0.5, 0.05),
                 vol.Required(CONF_LEVEL_MIN): _number(0.1, 1.0, 0.05),
                 vol.Required(CONF_LEVEL_MAX): _number(1.0, 3.0, 0.05),
             }

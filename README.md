@@ -48,6 +48,22 @@ corrected = f × base                                  for today and tomorrow
   that interval began, i.e. exactly what was published at the time — not a later revision.
 - **Complete days only.** A day counts when at most 10 % of its daylight intervals lack
   measurements. Curtailed intervals (export limit, derating) are left out of both sums.
+- **Days with almost no production are left out.** A day that produced less than 20 % of its
+  forecast — snow on the panels, an outage, a meter that stopped — says nothing about the
+  forecast's bias; learned as usual, a few snow days would pull the factor down for two weeks
+  and the forecast would run far too low once the snow is gone. Such a day is skipped and the
+  next older day takes its place (listed with its share in `left_out_days`). A day is only
+  skipped when it is also below half the median share of the recent days, so a base that
+  runs far too high every day keeps all its days and the factor still shows that. On the
+  reference data the darkest fog days still produced 36–45 % of a Solcast forecast, snow
+  days 0.5–15 %; over two years of a weather-model base the rule made no difference on
+  ordinary days (0.0–0.1 %) and lowered the error in the ten days after a near-zero day by
+  about 1–2 %. Its main use is a long snow spell. It does not help while the snow is still
+  lying: the forecast for the next day is higher than without the rule (too high either
+  way); only the intraday layer, once the first hours produce nothing, pulls the coming
+  hours down (the rest of the day too, when the nightly choice allows the fog layer). When
+  snow lies on more than half of the last 2 × N days, those days set the median and are
+  learned as usual again. 0 turns the rule off.
 - **Recent days can weigh more** (off by default). With a half-life H, a day H days older
   counts half as much, so after a change of weather regime — a foggy spell that ends, or
   begins — the factor follows within days instead of carrying the old regime for two weeks.
@@ -225,6 +241,7 @@ integration). Several entries are possible, e.g. one per base forecast.
 | | Factor by time of day | on | One factor per clock hour instead of one per day. |
 | | Days learned from | 14 | Complete past days in the ratio. |
 | | Half-life of a day | 0 (off) | A day this many days older counts half as much; 0: all days the same. |
+| | Leave out days below | 0.2 | Days below this share of their forecast (snow, outage) do not count; 0: all count. |
 | | Start-up weight | 1 day | Days at ratio 1.0 added to the ratio. |
 | | Lowest / highest factor | 0.3 / 1.5 | Limits of the factor. |
 | Intraday layer | Mode | shadow | `off`, `shadow` (compute, show and score) or `on` (apply). |
@@ -254,7 +271,7 @@ too: the integration follows the new ID.
 | `sensor.pv_forecast_correction_today` | corrected day total (kWh) | `estimate`, `estimate10`, `estimate90`, `detailedForecast`, `detailedHourly`, `actual_so_far`, `base_estimate*`, `level_factor`, `fog_factor`, `intraday_factor` (intraday layer on the rest of today, when on) |
 | `sensor.pv_forecast_correction_remaining_today` | corrected rest of today (kWh) | `estimate`, `estimate10`, `estimate90`, `detailedForecast` (rest only), `base_estimate*` |
 | `sensor.pv_forecast_correction_tomorrow` | corrected total tomorrow (kWh) | as *today*, without `actual_so_far`, `fog_factor` and `intraday_factor` |
-| `sensor.pv_forecast_correction_level_factor` | f (day factor) | `status`, `days_used`, `half_life_days`, `curve` (factor per hour), `sum_actual`, `sum_forecast` (both weighted by age), `raw_ratio`, `shrink_weight`, `daily_ratios`, `imported_days`, `computed_at` |
+| `sensor.pv_forecast_correction_level_factor` | f (day factor) | `status`, `days_used`, `half_life_days`, `left_out_days`, `curve` (factor per hour), `sum_actual`, `sum_forecast` (both weighted by age), `raw_ratio`, `shrink_weight`, `daily_ratios`, `imported_days`, `computed_at` |
 | `sensor.pv_forecast_correction_fog_factor` | fog factor applied (1 when inactive or not used) | `mode`, `reason`, `gate`, `k_shadow`, `k_morning`, `k_recent`, `base_confidence`, `active_since`, `fog_used` (fog layer allowed today: nightly choice or setting), `short_term`, `k_hour`, `next_hour_factor`, `rest_factor` (intraday layer on the next hour and the rest of today, applied or in shadow), `tuning_days`, `tuning_error_short_term`, `tuning_error_with_fog` |
 | `sensor.pv_forecast_correction_weather_factor` | weather factor for the coming hours of sun (rest of today; after sunset, tomorrow) | `mode`, `status`, `station`, `station_distance_km`, `issued_at`, `tomorrow_factor`, `rest_today_kwh`, `tomorrow_kwh`, `factors_today`, `factors_tomorrow`, `sunshine_*`, `fog_probability_*`, `days_learned`, `forecast_hours` (per hour of today and tomorrow: `period_start`, `pv_corrected` and `pv_estimate` in kW without and with the weather factor, `factor`, `sunshine_min`, `fog`, `low_cloud`; not recorded) |
 | `sensor.pv_forecast_correction_error_base` | yesterday's rest-of-day MAE of the base (kWh) | `rest_of_day` per time, `day_error`, `day_ahead_error`, `day_p10_held`, `day_p90_held`, `day_ahead_p10_held`, `status` |

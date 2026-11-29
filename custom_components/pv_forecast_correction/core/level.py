@@ -4,7 +4,12 @@
 
 over the daylight intervals of the last N complete days. "forecast" is the forecast of
 record: the value the base forecast held for an interval when the interval began.
-Curtailed intervals and intervals without measurements are left out of both sums.
+Curtailed intervals and intervals without measurements are left out of both sums. A day
+that produced less than a set share of its forecast (snow on the panels, an outage, a
+meter that stopped) says nothing about the forecast's bias and is left out as a whole;
+the next older day takes its place in the window. It must also lie below half the median
+share of the recent days, so a base that runs far too high every day (a share below the
+limit on ordinary days) keeps all its days and the factor still shows the bias.
 
 Each day is weighted by its age, w = 0.5 ** (age / H) with age 0 for yesterday, so a day
 H days older counts half as much and the factor follows a change of weather regime (a
@@ -33,6 +38,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from statistics import median
 from typing import Any
 
 from .actuals import IntervalActual
@@ -40,6 +46,10 @@ from .timeline import INTERVAL_HOURS
 
 MAX_MISSING_SHARE = 0.1
 """A day is complete when at most this share of its daylight intervals lacks data."""
+
+RELATIVE_LIMIT = 0.5
+"""A day is only left out for producing too little when its share is also below this part
+of the median share of the recent complete days."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +60,8 @@ class LevelSettings:
     shrink_days: float = 1.0
     half_life_days: float = 0.0
     """A day this many days older weighs half as much; 0 weighs every day the same."""
+    min_day_share: float = 0.2
+    """Days below this share of their forecast are left out (snow, outage); 0 keeps all."""
     min_factor: float = 0.3
     max_factor: float = 1.5
     by_time: bool = True
@@ -190,6 +202,9 @@ class LevelFactor:
     days: tuple[date, ...] = field(default=())
     curve: tuple[tuple[int, float], ...] = field(default=())
     """Factor per local clock hour, when learned; other hours use ``factor``."""
+    left_out: tuple[date, ...] = field(default=())
+    """Days left out for producing too little, newer than the oldest day used (the days
+    whose place an older day took)."""
 
     def at(self, hour: int | None) -> float:
         """Factor for an interval in the given local clock hour."""
@@ -213,6 +228,7 @@ class LevelFactor:
             "clamped": self.clamped,
             "days": [d.isoformat() for d in self.days],
             "curve": [[h, f] for h, f in self.curve],
+            "left_out": [d.isoformat() for d in self.left_out],
         }
 
     @classmethod
@@ -228,6 +244,7 @@ class LevelFactor:
             clamped=bool(data.get("clamped", False)),
             days=tuple(date.fromisoformat(d) for d in data.get("days", [])),
             curve=tuple((int(h), float(f)) for h, f in data.get("curve", [])),
+            left_out=tuple(date.fromisoformat(d) for d in data.get("left_out", [])),
         )
 
 
@@ -238,7 +255,7 @@ def compute_level_factor(
     computed_at: datetime | None = None,
 ) -> LevelFactor:
     """Level factor for ``today`` from the complete days before it."""
-    eligible = sorted(
+    recent = sorted(
         (
             stats
             for stats in history
@@ -248,9 +265,15 @@ def compute_level_factor(
         ),
         key=lambda stats: stats.day,
     )
+    limit = _share_limit(recent, settings.min_day_share)
+    eligible = [s for s in recent if not _below(s, limit)]
     used = eligible[-settings.days :] if settings.days > 0 else []
+    oldest = used[0].day if used else None
+    left_out = tuple(
+        s.day for s in recent if _below(s, limit) and (oldest is None or s.day > oldest)
+    )
     if not used:
-        return LevelFactor(computed_at=computed_at)
+        return LevelFactor(computed_at=computed_at, left_out=left_out)
     weights = [_age_weight(today, stats.day, settings.half_life_days) for stats in used]
     sum_actual = sum(w * s.actual_kwh for w, s in zip(weights, used, strict=True))
     sum_forecast = sum(w * s.forecast_kwh for w, s in zip(weights, used, strict=True))
@@ -268,7 +291,22 @@ def compute_level_factor(
         clamped=factor != raw,
         days=tuple(s.day for s in used),
         curve=curve,
+        left_out=left_out,
     )
+
+
+def _share_limit(recent: list[DayStats], min_share: float) -> float:
+    """Share of the forecast below which a day is left out: ``min_share``, but never more
+    than half the median share of the recent days (0 when the rule is off)."""
+    ratios = [s.ratio for s in recent if s.ratio is not None]
+    if min_share <= 0 or not ratios:
+        return 0.0
+    return min(min_share, RELATIVE_LIMIT * median(ratios))
+
+
+def _below(stats: DayStats, limit: float) -> bool:
+    ratio = stats.ratio
+    return ratio is not None and ratio < limit
 
 
 def _age_weight(today: date, day: date, half_life_days: float) -> float:

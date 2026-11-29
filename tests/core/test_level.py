@@ -94,6 +94,81 @@ def test_constant_ratio_is_kept_by_any_half_life():
         assert level.factor == pytest.approx(0.6)
 
 
+def test_days_with_almost_no_production_are_left_out():
+    # Three snow days between ordinary ones; the next older day fills the window.
+    history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(4, 20)]
+    history += [stats(TODAY - timedelta(days=d), 0.1, 10.0) for d in range(1, 4)]
+    level = compute_level_factor(history, TODAY, LevelSettings(days=14, shrink_days=0))
+    assert level.factor == pytest.approx(0.7)
+    assert level.days_used == 14
+    assert min(level.days) == TODAY - timedelta(days=17)
+    assert level.left_out == tuple(TODAY - timedelta(days=d) for d in (3, 2, 1))
+    kept = compute_level_factor(
+        history, TODAY, LevelSettings(days=14, shrink_days=0, min_day_share=0)
+    )
+    assert kept.factor < 0.6
+    assert kept.left_out == ()
+
+
+def test_share_limit_is_strict_and_applies_to_imported_days():
+    history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(4, 8)]
+    history += [
+        DayStats.imported_sums(TODAY - timedelta(days=1), 0.5, 10.0),  # 5 %: left out
+        stats(TODAY - timedelta(days=2), 2.0, 10.0),  # exactly 20 %: kept
+        stats(TODAY - timedelta(days=3), 0.0, 0.0),  # no forecast: not complete anyway
+    ]
+    level = compute_level_factor(history, TODAY, LevelSettings(shrink_days=0))
+    assert TODAY - timedelta(days=2) in level.days
+    assert level.left_out == (TODAY - timedelta(days=1),)
+
+
+def test_left_out_lists_only_days_whose_place_an_older_day_took():
+    history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(1, 15)]
+    history.append(stats(TODAY - timedelta(days=16), 0.1, 10.0))  # older than all used days
+    level = compute_level_factor(history, TODAY, LevelSettings(days=14))
+    assert level.days_used == 14
+    assert level.left_out == ()
+
+
+def test_a_base_far_too_high_every_day_keeps_its_days():
+    """Every day at 10 % of a forecast that is ten times too high: nothing is left out, the
+    factor shows the bias (clamped at its limit) instead of falling back to neutral."""
+    history = [stats(TODAY - timedelta(days=d), 1.0, 10.0) for d in range(1, 15)]
+    history.append(stats(TODAY - timedelta(days=15), 0.01, 10.0))  # far below the others
+    level = compute_level_factor(history, TODAY, LevelSettings(shrink_days=0))
+    assert level.days_used == 14
+    assert level.left_out == ()
+    assert level.factor == 0.3
+    assert level.clamped
+    # A day far below even these (snow) is still left out.
+    history.append(stats(TODAY - timedelta(days=1), 0.01, 10.0))
+    snowed = compute_level_factor(
+        [h for h in history if h.day != TODAY - timedelta(days=1) or h.actual_kwh < 0.5],
+        TODAY,
+        LevelSettings(shrink_days=0),
+    )
+    assert snowed.left_out == (TODAY - timedelta(days=1),)
+
+
+def test_window_stays_within_the_age_limit_when_many_days_are_left_out():
+    history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(13, 26)]
+    history += [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(41, 60)]
+    history += [stats(TODAY - timedelta(days=d), 0.1, 10.0) for d in range(1, 13)]
+    level = compute_level_factor(history, TODAY, LevelSettings(days=20))
+    # Days older than 2 x 20 never fill in: 13 days used instead of 20.
+    assert level.days_used == 13
+    assert len(level.left_out) == 12
+
+
+def test_curve_ignores_the_hours_of_left_out_days():
+    history = [hourly(TODAY - timedelta(days=d), 0.4, 0.8) for d in range(2, 16)]
+    history.append(hourly(TODAY - timedelta(days=1), 0.01, 0.01, dawn=0.01))
+    with_snow = compute_level_factor(history, TODAY, LevelSettings(by_time=True))
+    without = compute_level_factor(history[:-1], TODAY, LevelSettings(by_time=True))
+    assert with_snow.left_out == (TODAY - timedelta(days=1),)
+    assert with_snow.curve == without.curve
+
+
 def test_uses_last_n_complete_days_only():
     history = [stats(TODAY - timedelta(days=d), 5.0, 10.0) for d in range(1, 20)]
     history.append(stats(TODAY - timedelta(days=1), 0.0, 10.0, missing=10))  # incomplete
@@ -109,14 +184,15 @@ def test_ignores_days_older_than_twice_the_window():
 
 
 def test_factor_is_clamped():
-    history = [stats(TODAY - timedelta(days=d), 0.1, 10.0) for d in range(1, 15)]
-    level = compute_level_factor(history, TODAY, LevelSettings(shrink_days=0))
+    history = [stats(TODAY - timedelta(days=d), 2.5, 10.0) for d in range(1, 15)]
+    level = compute_level_factor(history, TODAY, LevelSettings(shrink_days=0, min_factor=0.3))
     assert level.factor == 0.3
     assert level.clamped
 
 
 def test_round_trip():
     history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(1, 3)]
+    history.append(stats(TODAY - timedelta(days=3), 0.1, 10.0))
     level = compute_level_factor(history, TODAY, LevelSettings())
     assert type(level).from_dict(level.to_dict()) == level
     assert DayStats.from_dict(history[0].to_dict()) == history[0]

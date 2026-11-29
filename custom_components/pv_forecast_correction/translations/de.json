@@ -67,6 +67,7 @@
               "level_days": "Gelernt aus Tagen",
               "level_half_life_days": "Halbwertszeit eines Tages",
               "level_shrink_days": "Anlaufgewicht",
+              "level_min_day_share": "Tage auslassen unter",
               "level_min": "Kleinster Faktor",
               "level_max": "Größter Faktor",
               "level_by_time": "Faktor je Tageszeit"
@@ -76,6 +77,7 @@
               "level_days": "Anzahl vollständiger vergangener Tage im Verhältnis.",
               "level_half_life_days": "Ein Tag, der so viele Tage älter ist, zählt nur halb so viel – der Faktor folgt einem Wetterwechsel (Ende einer Nebelphase) schneller. 0: Jeder Tag zählt gleich.",
               "level_shrink_days": "Tage mit Verhältnis 1.0, die hinzugerechnet werden – eine neue Installation startet neutral und kommt in der ersten Woche nah an den gelernten Wert.",
+              "level_min_day_share": "Ein Tag, der weniger als diesen Anteil seiner Prognose erzeugt hat (Schnee auf den Modulen, ein Ausfall), zählt nicht für den Faktor. 0: Jeder vollständige Tag zählt.",
               "level_min": "Der Faktor wird nie kleiner.",
               "level_max": "Der Faktor wird nie größer.",
               "level_by_time": "Lernt aus denselben Tagen einen Faktor für jede Stunde des Tages, damit Stunden, die regelmäßig unter oder über dem Rest des Tages liegen (Nebel am Vormittag, tiefe Sonne), eigens korrigiert werden. Stunden mit wenig Energie bleiben nahe am Tagesfaktor."
@@ -279,6 +281,9 @@
           },
           "half_life_days": {
             "name": "Halbwertszeit eines Tages"
+          },
+          "left_out_days": {
+            "name": "Ausgelassene Tage (zu wenig Ertrag)"
           },
           "sum_actual": {
             "name": "Gemessene Energie (gewichtet)"
