@@ -7,9 +7,11 @@ record: the value the base forecast held for an interval when the interval began
 Curtailed intervals and intervals without measurements are left out of both sums. A day
 that produced less than a set share of its forecast (snow on the panels, an outage, a
 meter that stopped) says nothing about the forecast's bias and is left out as a whole;
-the next older day takes its place in the window. It must also lie below half the median
-share of the recent days, so a base that runs far too high every day (a share below the
-limit on ordinary days) keeps all its days and the factor still shows the bias.
+the next older day takes its place in the window. It must also lie below half the share
+that the better days reach (upper quartile of the last 60 days), so a base that runs far
+too high every day (a share below the limit on ordinary days) keeps all its days and the
+factor still shows the bias. The upper quartile rather than the median, because snow can
+lie for more than half of the days; it holds until snow covers three quarters of them.
 
 Each day is weighted by its age, w = 0.5 ** (age / H) with age 0 for yesterday, so a day
 H days older counts half as much and the factor follows a change of weather regime (a
@@ -38,7 +40,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from statistics import median
+from statistics import quantiles
 from typing import Any
 
 from .actuals import IntervalActual
@@ -49,7 +51,10 @@ MAX_MISSING_SHARE = 0.1
 
 RELATIVE_LIMIT = 0.5
 """A day is only left out for producing too little when its share is also below this part
-of the median share of the recent complete days."""
+of the share the better days reach (upper quartile of the reference days)."""
+
+REFERENCE_DAYS = 60
+"""Complete days up to this age show what share the better days reach."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +75,8 @@ class LevelSettings:
 
     @property
     def max_age_days(self) -> int:
-        """Days older than this are not used, even if fewer than ``days`` remain."""
+        """Days older than this are not used, even if fewer than ``days`` remain. Days left
+        out for producing too little do not count toward the age."""
         return 2 * self.days
 
 
@@ -255,23 +261,19 @@ def compute_level_factor(
     computed_at: datetime | None = None,
 ) -> LevelFactor:
     """Level factor for ``today`` from the complete days before it."""
-    recent = sorted(
-        (
-            stats
-            for stats in history
-            if stats.day < today
-            and stats.complete
-            and (today - stats.day).days <= settings.max_age_days
-        ),
+    complete = sorted(
+        (stats for stats in history if stats.day < today and stats.complete),
         key=lambda stats: stats.day,
+        reverse=True,
     )
-    limit = _share_limit(recent, settings.min_day_share)
-    eligible = [s for s in recent if not _below(s, limit)]
-    used = eligible[-settings.days :] if settings.days > 0 else []
-    oldest = used[0].day if used else None
-    left_out = tuple(
-        s.day for s in recent if _below(s, limit) and (oldest is None or s.day > oldest)
+    limit = _share_limit(
+        [s for s in complete if (today - s.day).days <= REFERENCE_DAYS], settings.min_day_share
     )
+    used, left_out = _window(complete, today, settings, limit)
+    if left_out and not used:
+        # Every day in reach is low and the better ones are too old (a long gap in the
+        # data): no earlier level is left to keep, so learn from the low days.
+        used, left_out = _window(complete, today, settings, 0.0)
     if not used:
         return LevelFactor(computed_at=computed_at, left_out=left_out)
     weights = [_age_weight(today, stats.day, settings.half_life_days) for stats in used]
@@ -295,13 +297,33 @@ def compute_level_factor(
     )
 
 
-def _share_limit(recent: list[DayStats], min_share: float) -> float:
+def _window(
+    complete: list[DayStats], today: date, settings: LevelSettings, limit: float
+) -> tuple[list[DayStats], tuple[date, ...]]:
+    """The days to learn from and the newer days left out (share below ``limit``), both
+    oldest first, from the complete days, newest first."""
+    used: list[DayStats] = []
+    low: list[date] = []
+    for stats in complete:
+        age = (today - stats.day).days - len(low)
+        if len(used) >= settings.days or age > settings.max_age_days:
+            break
+        if _below(stats, limit):
+            low.append(stats.day)
+        else:
+            used.append(stats)
+    used.reverse()
+    return used, tuple(day for day in reversed(low) if not used or day > used[0].day)
+
+
+def _share_limit(reference: list[DayStats], min_share: float) -> float:
     """Share of the forecast below which a day is left out: ``min_share``, but never more
-    than half the median share of the recent days (0 when the rule is off)."""
-    ratios = [s.ratio for s in recent if s.ratio is not None]
+    than half the upper quartile of the reference days (0 when the rule is off)."""
+    ratios = [s.ratio for s in reference if s.ratio is not None]
     if min_share <= 0 or not ratios:
         return 0.0
-    return min(min_share, RELATIVE_LIMIT * median(ratios))
+    better = quantiles(ratios, n=4, method="inclusive")[2] if len(ratios) > 1 else ratios[0]
+    return min(min_share, RELATIVE_LIMIT * better)
 
 
 def _below(stats: DayStats, limit: float) -> bool:

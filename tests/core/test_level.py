@@ -150,14 +150,70 @@ def test_a_base_far_too_high_every_day_keeps_its_days():
     assert snowed.left_out == (TODAY - timedelta(days=1),)
 
 
-def test_window_stays_within_the_age_limit_when_many_days_are_left_out():
-    history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(13, 26)]
-    history += [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(41, 60)]
-    history += [stats(TODAY - timedelta(days=d), 0.1, 10.0) for d in range(1, 13)]
+@pytest.mark.parametrize("snow", [3, 14, 15, 27, 35, 45])
+def test_a_long_snow_spell_keeps_the_level_from_before_it(snow):
+    history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(snow + 1, 61)]
+    history += [stats(TODAY - timedelta(days=d), 0.1, 10.0) for d in range(1, snow + 1)]
+    level = compute_level_factor(history, TODAY, LevelSettings(days=14, shrink_days=0))
+    assert level.factor == pytest.approx(0.7)
+    assert level.days_used == 14
+    assert len(level.left_out) == snow
+
+
+def test_snow_on_more_than_three_quarters_of_the_days_is_learned():
+    """From here on a snow spell cannot be told from a base that runs far too high."""
+    history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(47, 80)]
+    history += [stats(TODAY - timedelta(days=d), 0.1, 10.0) for d in range(1, 47)]
+    # Days older than 60 days (61 to 79) do not raise the reference.
+    level = compute_level_factor(history, TODAY, LevelSettings(days=14, shrink_days=0))
+    assert level.left_out == ()
+    assert level.factor == 0.3
+
+
+def test_low_days_are_learned_when_the_better_ones_are_out_of_reach():
+    """Good days, weeks without data, then only low days: not neutral, but the low level."""
+    history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(48, 60)]
+    history += [stats(TODAY - timedelta(days=d), 4.0, 32.0) for d in range(1, 15)]
+    settings = LevelSettings(days=14, shrink_days=0, min_factor=0.1)
+    level = compute_level_factor(history, TODAY, settings)
+    assert level.factor == pytest.approx(0.125)
+    assert level.days_used == 14
+    assert level.left_out == ()
+
+
+def test_a_single_low_day_is_learned():
+    level = compute_level_factor(
+        [stats(TODAY - timedelta(days=1), 1.0, 10.0)], TODAY, LevelSettings()
+    )
+    assert level.days_used == 1
+    assert level.left_out == ()
+
+
+def test_a_base_that_suddenly_runs_too_high_is_learned_after_about_45_days():
+    def level(days_since):
+        history = [stats(TODAY - timedelta(days=d), 7.0, 50.0) for d in range(1, days_since + 1)]
+        history += [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(days_since + 1, 61)]
+        return compute_level_factor(history, TODAY, LevelSettings(shrink_days=0)).factor
+
+    assert level(44) == pytest.approx(0.7)
+    assert level(46) == 0.3
+
+
+def test_left_out_days_do_not_count_toward_the_age_limit():
+    history = [stats(TODAY - timedelta(days=d), 0.1, 10.0) for d in range(1, 13)]
+    history += [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(13, 26)]
+    history += [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in (52, 53)]
     level = compute_level_factor(history, TODAY, LevelSettings(days=20))
-    # Days older than 2 x 20 never fill in: 13 days used instead of 20.
-    assert level.days_used == 13
+    # 12 days left out: 52 days ago counts as 40 (= 2 x 20), 53 days ago is too old.
+    assert level.days_used == 14
+    assert min(level.days) == TODAY - timedelta(days=52)
     assert len(level.left_out) == 12
+
+
+def test_missing_days_still_count_toward_the_age_limit():
+    history = [stats(TODAY - timedelta(days=d), 7.0, 10.0) for d in range(20, 40)]
+    level = compute_level_factor(history, TODAY, LevelSettings(days=14))
+    assert min(level.days) == TODAY - timedelta(days=28)
 
 
 def test_curve_ignores_the_hours_of_left_out_days():

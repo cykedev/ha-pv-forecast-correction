@@ -53,17 +53,23 @@ corrected = f × base                                  for today and tomorrow
   forecast's bias; learned as usual, a few snow days would pull the factor down for two weeks
   and the forecast would run far too low once the snow is gone. Such a day is skipped and the
   next older day takes its place (listed with its share in `left_out_days`). A day is only
-  skipped when it is also below half the median share of the recent days, so a base that
-  runs far too high every day keeps all its days and the factor still shows that. On the
-  reference data the darkest fog days still produced 36–45 % of a Solcast forecast, snow
-  days 0.5–15 %; over two years of a weather-model base the rule made no difference on
+  skipped when it is also below half the share the better days reach (upper quartile of the
+  last 60 days), so a base that runs far too high every day keeps all its days and the
+  factor still shows that. In the evaluation of this rule the darkest fog days produced
+  36–45 % of a Solcast forecast and snow days 0.5–15 %, but a very dark day can fall below
+  the limit too. Over two years of a weather-model base the rule made no difference on
   ordinary days (0.0–0.1 %) and lowered the error in the ten days after a near-zero day by
-  about 1–2 %. Its main use is a long snow spell. It does not help while the snow is still
+  about 1 %. Its main use is a long snow spell. It does not help while the snow is still
   lying: the forecast for the next day is higher than without the rule (too high either
   way); only the intraday layer, once the first hours produce nothing, pulls the coming
-  hours down (the rest of the day too, when the nightly choice allows the fog layer). When
-  snow lies on more than half of the last 2 × N days, those days set the median and are
-  learned as usual again. 0 turns the rule off.
+  hours down (the rest of the day too, when the nightly choice allows the fog layer).
+  The window reaches back at most 2 × N days, not counting skipped ones, so with 60 days of
+  history the level from before the snow is kept for about 45 snow days; once such days make
+  up more than three quarters of the last 60, they are learned again. **The price:** the
+  share alone cannot tell snow from any other lasting drop below the limit — a base that
+  suddenly runs several times too high, a site in terrain shade all winter — so the factor
+  also takes about 45 days to follow those. In that case set the limit to 0: the rule is off
+  and the recent days count at once.
 - **Recent days can weigh more** (off by default). With a half-life H, a day H days older
   counts half as much, so after a change of weather regime — a foggy spell that ends, or
   begins — the factor follows within days instead of carrying the old regime for two weeks.
