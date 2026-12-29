@@ -1,2 +1,4 @@
 pytest-homeassistant-custom-component==0.13.375
+# Not pinned by the line above; keep it at the version Home Assistant pins.
+habluetooth==7.1.2
 ruff==0.17.4
